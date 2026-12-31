@@ -140,7 +140,7 @@ func TestParseDir(t *testing.T) {
 
 	dir := testdataDir()
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("ParseDir(%s) error: %v", dir, err)
 	}
@@ -390,7 +390,7 @@ func TestParseDir_CodeOwnerFile(t *testing.T) {
 
 	dir := testdataDir()
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("ParseDir(%s) error: %v", dir, err)
 	}
@@ -500,7 +500,7 @@ func TestParseDir_SkipsSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("ParseDir should not error on symlinks, got: %v", err)
 	}
@@ -537,7 +537,7 @@ func TestParseDir_SkipsGitDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -570,7 +570,7 @@ func TestParseDir_EmptyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -674,7 +674,7 @@ func TestParseDir_RootCodeOwnerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestParseDir_EmptyCodeOwnerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -734,7 +734,7 @@ func TestParseDir_UnreadableFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
 
-	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err == nil {
 		t.Error("expected error for unreadable file")
 	}
@@ -757,7 +757,7 @@ func TestParseDir_UnreadableCodeOwnerFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
 
-	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err == nil {
 		t.Error("expected error for unreadable .codeowner file")
 	}
@@ -783,7 +783,7 @@ func TestParseDir_UnreadableSubdirectory(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
 
-	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+	_, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, nil)
 	if err == nil {
 		t.Error("expected error for unreadable subdirectory")
 	}
@@ -804,6 +804,7 @@ func TestParseDir_SkipsNonTextFiles(t *testing.T) {
 	testCases := []struct {
 		name        string
 		skipFile    string
+		skipReason  string
 		skipContent []byte
 		goodFile    string
 		goodContent []byte
@@ -811,6 +812,7 @@ func TestParseDir_SkipsNonTextFiles(t *testing.T) {
 		{
 			name:        "large file over 1MB",
 			skipFile:    "huge.go",
+			skipReason:  "large file (>1MB)",
 			skipContent: makeLargeContent(),
 			goodFile:    "small.go",
 			goodContent: []byte("// CodeOwner: @small-team\npackage main\n"),
@@ -818,6 +820,7 @@ func TestParseDir_SkipsNonTextFiles(t *testing.T) {
 		{
 			name:        "binary file with null bytes",
 			skipFile:    "image.dat",
+			skipReason:  "binary file",
 			skipContent: []byte("// CodeOwner: @binary-team\n\x00\x00\x00binary content\n"),
 			goodFile:    "normal.go",
 			goodContent: []byte("// CodeOwner: @text-team\npackage main\n"),
@@ -837,9 +840,19 @@ func TestParseDir_SkipsNonTextFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile)
+			var skipped []string
+			onSkip := func(path, reason string) {
+				if reason != tc.skipReason {
+					t.Errorf("reason = %q, want %q", reason, tc.skipReason)
+				}
+				skipped = append(skipped, path)
+			}
+			mappings, err := scanning.ParseDir(dir, scanning.DefaultPrefix, scanning.CodeOwnerFile, onSkip)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(skipped, []string{filepath.Join(dir, tc.skipFile)}) {
+				t.Errorf("expected only %s to be reported, got %v", tc.skipFile, skipped)
 			}
 
 			found := make(map[string]bool)

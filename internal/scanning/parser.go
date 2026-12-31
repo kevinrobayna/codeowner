@@ -113,8 +113,12 @@ func ParseCodeOwnerFile(path string) ([]string, error) {
 	return owners, nil
 }
 
+// SkipFunc reports why a file was skipped during a directory scan.
+type SkipFunc func(path, reason string)
+
 // ParseDir walks a directory and returns all CodeOwner mappings.
-func ParseDir(root, prefix, dirOwnerFile string) ([]Mapping, error) {
+// If onSkip is non-nil, it is called for binary and oversized files.
+func ParseDir(root, prefix, dirOwnerFile string, onSkip SkipFunc) ([]Mapping, error) {
 	var mappings []Mapping
 
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -131,7 +135,7 @@ func ParseDir(root, prefix, dirOwnerFile string) ([]Mapping, error) {
 			return nil
 		}
 
-		m, ok, parseErr := parseEntry(root, path, d, prefix, dirOwnerFile)
+		m, ok, parseErr := parseEntry(root, path, d, prefix, dirOwnerFile, onSkip)
 		if parseErr != nil {
 			return parseErr
 		}
@@ -153,7 +157,7 @@ func isBinary(buf []byte) bool {
 // Mapping and true if ownership was found. It uses the DirEntry from WalkDir
 // to avoid a redundant os.Stat call, and opens the file once for both binary
 // detection and annotation scanning.
-func parseEntry(root, path string, d fs.DirEntry, prefix, dirOwnerFile string) (Mapping, bool, error) {
+func parseEntry(root, path string, d fs.DirEntry, prefix, dirOwnerFile string, onSkip SkipFunc) (Mapping, bool, error) {
 	if d.Name() == dirOwnerFile {
 		return parseDirOwnerEntry(root, path)
 	}
@@ -163,6 +167,9 @@ func parseEntry(root, path string, d fs.DirEntry, prefix, dirOwnerFile string) (
 		return Mapping{}, false, err
 	}
 	if info.Size() > maxFileSize {
+		if onSkip != nil {
+			onSkip(path, "large file (>1MB)")
+		}
 		return Mapping{}, false, nil
 	}
 
@@ -179,6 +186,9 @@ func parseEntry(root, path string, d fs.DirEntry, prefix, dirOwnerFile string) (
 		return Mapping{}, false, err
 	}
 	if isBinary(buf[:n]) {
+		if onSkip != nil {
+			onSkip(path, "binary file")
+		}
 		return Mapping{}, false, nil
 	}
 

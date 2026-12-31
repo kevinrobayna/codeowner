@@ -27,6 +27,17 @@ web/index.html @frontend-team
 
 The tool is **language-agnostic** — it searches for the annotation as plain text, so it works with any comment syntax. Binary files and files larger than 1 MB are automatically skipped.
 
+Use `--verbose` to see which files were skipped and why. These messages go to stderr, so redirecting stdout still produces only CODEOWNERS rules:
+
+```sh
+codeowner --verbose . > CODEOWNERS
+```
+
+```text
+skipping binary file: assets/logo.png
+skipping large file (>1MB): generated/client.go
+```
+
 ### Multiple owners
 
 Multiple owners on a single line:

@@ -12,6 +12,7 @@ func NewRootCmd() *cobra.Command {
 	var prefix string
 	var dirOwner string
 	var protect string
+	var verbose bool
 
 	root := &cobra.Command{
 		Use:          "codeowner [path]",
@@ -25,7 +26,14 @@ func NewRootCmd() *cobra.Command {
 				dir = args[0]
 			}
 
-			mappings, err := scanning.ParseDir(dir, prefix, dirOwner)
+			var onSkip scanning.SkipFunc
+			if verbose {
+				onSkip = func(path, reason string) {
+					cmd.PrintErrf("skipping %s: %s\n", reason, path)
+				}
+			}
+
+			mappings, err := scanning.ParseDir(dir, prefix, dirOwner, onSkip)
 			if err != nil {
 				return fmt.Errorf("scanning directory: %w", err)
 			}
@@ -43,14 +51,15 @@ func NewRootCmd() *cobra.Command {
 				return nil
 			}
 
-			cmd.Print(formatter.CodeOwners(mappings))
-			return nil
+			_, err = fmt.Fprint(cmd.OutOrStdout(), formatter.CodeOwners(mappings))
+			return err
 		},
 	}
 
 	root.Flags().StringVar(&prefix, "prefix", scanning.DefaultPrefix, "annotation prefix to search for")
 	root.Flags().StringVar(&dirOwner, "dirowner", scanning.CodeOwnerFile, "filename for directory-level ownership")
 	root.Flags().StringVar(&protect, "protect", "", "owners for the CODEOWNERS file itself (e.g. \"@admin @team\")")
+	root.Flags().BoolVar(&verbose, "verbose", false, "report skipped binary and large files on stderr")
 	root.AddCommand(newVersionCmd())
 
 	return root

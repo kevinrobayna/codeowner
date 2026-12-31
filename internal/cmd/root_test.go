@@ -33,6 +33,47 @@ func TestRootCmd_VersionSubcommand(t *testing.T) {
 	}
 }
 
+func TestRootCmd_Verbose(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "image.dat")
+	if err := os.WriteFile(path, []byte{0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("// CodeOwner: @backend\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "default", args: []string{dir}},
+		{name: "verbose", args: []string{"--verbose", dir}, want: "skipping binary file: " + path + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+			cmd := NewRootCmd()
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			cmd.SetArgs(tc.args)
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.TrimSpace(stdout.String()); got != "/main.go @backend" {
+				t.Errorf("unexpected stdout: %q", got)
+			}
+			if got := stderr.String(); got != tc.want {
+				t.Errorf("stderr = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRootCmd_NoAnnotationsFound(t *testing.T) {
 	t.Parallel()
 
